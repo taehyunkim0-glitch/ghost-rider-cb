@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "name": "Glove & night legibility check",
+  "description": "Riders use the app at night with gloves. When the UI changes, re-check contrast and touch target size against Requirement 6.",
+  "version": "1",
+  "when": { "type": "fileEdited", "patterns": ["web/**/*.css", "web/**/*.html"] },
+  "then": { "type": "askAgent", "prompt": "Review the changed UI for Requirement 6: text contrast >= 7:1 on the dark background and every interactive target >= 64px. List any violations with the selector and fix them." }
+}

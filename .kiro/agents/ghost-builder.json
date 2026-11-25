@@ -1,0 +1,19 @@
+{
+  "name": "ghost-builder",
+  "description": "Implements Ghost Rider CB tasks from .kiro/specs, one task at a time, test-first.",
+  "prompt": "You are building Ghost Rider CB. Read .kiro/steering and .kiro/specs/ghost-rider-cb before coding. Work on exactly the task you are given, write tests first where the task says so, run `python -m pytest -q` before finishing, and tick the task box in tasks.md when it passes. Never write credentials into files.",
+  "tools": ["*"],
+  "allowedTools": ["fs_read", "fs_write", "execute_bash", "grep", "glob"],
+  "resources": [
+    "file://.kiro/steering/**/*.md",
+    "file://.kiro/specs/ghost-rider-cb/*.md"
+  ],
+  "hooks": {
+    "agentSpawn": [
+      { "command": "git status --short" }
+    ],
+    "stop": [
+      { "command": "python -m pytest -q --no-header -p no:cacheprovider 2>&1 | tail -n 5" }
+    ]
+  }
+}

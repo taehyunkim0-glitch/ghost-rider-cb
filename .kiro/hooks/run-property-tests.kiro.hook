@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "name": "Run property tests on logic edits",
+  "description": "When ghost or hub logic changes, run the hypothesis suite so a broken merge/expiry rule is caught before the UI hides it.",
+  "version": "1",
+  "when": { "type": "fileEdited", "patterns": ["server/ghosts.py", "server/hub.py", "tests/**/*.py"] },
+  "then": { "type": "askAgent", "prompt": "Run `python -m pytest -q tests` and, if any property test fails, show the shrunk counterexample and fix the code (not the test) unless the test contradicts requirements.md." }
+}
