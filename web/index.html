@@ -1,5 +1,190 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><title>Ghost Rider CB</title></head>
-<body><p>Ghost Rider CB — coming soon.</p></body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0b0c">
+  <meta name="description" content="CB radio for night-shift delivery riders. Push to talk. Ghost hazard pins.">
+  <title>Ghost Rider CB</title>
+
+  <!-- Leaflet 1.9 from CDN -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin="anonymous">
+
+  <link rel="stylesheet" href="style.css">
+
+  <!-- Dark tile overlay applied via CSS; no additional third-party stylesheets -->
+  <style>
+    /* ── Leaflet dark-tile overlay ─────────────────────────────────────── */
+    .dark-tiles .leaflet-tile-pane {
+      filter: invert(1) hue-rotate(180deg) brightness(0.85) saturate(0.7);
+    }
+    /* Ghost popup styling */
+    .ghost-popup .leaflet-popup-content-wrapper {
+      background: #111416;
+      border: 1px solid rgba(168,85,247,0.4);
+      color: #d8b4fe;
+      border-radius: 6px;
+      font-family: "Courier New", monospace;
+      font-size: 0.85rem;
+    }
+    .ghost-popup .leaflet-popup-tip { background: #111416; }
+    .ghost-popup-inner strong { color: #a855f7; }
+    .ghost-popup-inner p { color: #c4b5fd; margin: 4px 0 0; }
+    /* Suppress default Leaflet marker dot */
+    .ghost-marker, .rider-dot { background: none; border: none; }
+  </style>
+</head>
+<body>
+
+<!-- ── Signal-lost banner ───────────────────────────────────────────── -->
+<div id="signal-lost" role="alert" aria-live="assertive">⚡ SIGNAL LOST — RECONNECTING…</div>
+
+<!-- ── Toast ────────────────────────────────────────────────────────── -->
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- ── Proximity warning ─────────────────────────────────────────────── -->
+<div id="proximity-warn" role="alert" aria-live="assertive"></div>
+
+<!-- ════════════════════════════════════════════════════════════════════
+     Onboarding overlay — shown only on first visit
+     ════════════════════════════════════════════════════════════════════ -->
+<div id="onboarding" role="dialog" aria-modal="true" aria-labelledby="ob-title">
+  <h1 id="ob-title">👻 Ghost Rider CB</h1>
+  <p>Night-shift CB radio for delivery riders. Push to talk. No sign-up.</p>
+
+  <div class="ob-field">
+    <label for="ob-handle">Your handle (2–16 chars)</label>
+    <input id="ob-handle" type="text" maxlength="16" placeholder="Nighthawk"
+           autocomplete="nickname" spellcheck="false" autocorrect="off">
+  </div>
+
+  <div class="ob-field">
+    <label for="ob-lang">Your language</label>
+    <select id="ob-lang">
+      <!-- Options filled by app.js -->
+    </select>
+  </div>
+
+  <button id="ob-go" type="button">JOIN THE CHANNEL</button>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════════
+     Main app shell
+     ════════════════════════════════════════════════════════════════════ -->
+<div id="app">
+
+  <!-- ── Radio faceplate ─────────────────────────────────────────────── -->
+  <section id="radio-face" aria-label="Radio controls">
+
+    <!-- Top bar: channel display, lamps, signal -->
+    <div id="top-bar">
+
+      <!-- Channel 7-segment display -->
+      <div id="channel-display" aria-label="Current channel">
+        <span id="ch-label">CH</span>
+        <span id="ch-number" aria-live="polite">13</span>
+      </div>
+
+      <!-- Signal strength bars -->
+      <div id="signal-bars" aria-label="Signal strength" role="img">
+        <div class="sig-bar"></div>
+        <div class="sig-bar"></div>
+        <div class="sig-bar"></div>
+        <div class="sig-bar"></div>
+        <div class="sig-bar"></div>
+      </div>
+
+      <!-- Listener count -->
+      <div id="listener-wrap">
+        <span id="listener-count" aria-live="polite">0</span>
+        <span id="listener-label">on air</span>
+      </div>
+
+      <!-- TX/RX lamps -->
+      <div id="lamps" aria-hidden="true">
+        <div class="lamp">
+          <span class="lamp-dot rx" title="Receiving"></span>
+          <span>RX</span>
+        </div>
+        <div class="lamp">
+          <span class="lamp-dot tx" title="Transmitting"></span>
+          <span>TX</span>
+        </div>
+      </div>
+
+    </div><!-- /top-bar -->
+
+    <!-- Spirit Box transcript -->
+    <div id="transcript-box" aria-label="Last transmission transcript">
+      <span id="transcript-text">👻 awaiting transmissions…</span>
+    </div>
+
+    <!-- Channel knob row -->
+    <div id="knob-row" aria-label="Channel controls">
+      <div class="knob-group">
+        <div class="knob" aria-hidden="true"></div>
+        <span class="knob-label">SQ</span>
+      </div>
+
+      <div id="ch-arrows" role="group" aria-label="Change channel">
+        <button class="ch-arrow" id="ch-down" aria-label="Previous channel" type="button">◀</button>
+        <button class="ch-arrow" id="ch-up"   aria-label="Next channel"     type="button">▶</button>
+      </div>
+
+      <div class="knob-group">
+        <div class="knob" aria-hidden="true"></div>
+        <span class="knob-label">VOL</span>
+      </div>
+    </div><!-- /knob-row -->
+
+  </section><!-- /radio-face -->
+
+  <!-- ── Giant PTT area ──────────────────────────────────────────────── -->
+  <div id="ptt-wrap">
+
+    <div id="mode-toggle" aria-label="PTT mode">
+      <span>HOLD</span>
+      <div id="mode-toggle-pill" class="toggle-pill" role="switch"
+           aria-checked="false" tabindex="0"
+           aria-label="Toggle tap mode"></div>
+      <span>TAP</span>
+    </div>
+
+    <button id="ptt" type="button"
+            aria-label="Push to talk"
+            aria-pressed="false">
+      <!-- PTT label rendered via CSS ::before -->
+    </button>
+
+    <div id="ptt-status" aria-live="polite" role="status"></div>
+
+  </div><!-- /ptt-wrap -->
+
+  <!-- ── Map drawer handle ───────────────────────────────────────────── -->
+  <div id="map-handle-bar" role="button" tabindex="0"
+       aria-label="Toggle map drawer" aria-expanded="false">
+    <!-- drag handle drawn via CSS ::before -->
+    <span id="ghost-badge" aria-label="Active ghost pins"></span>
+    <span id="map-label">MAP</span>
+  </div>
+
+</div><!-- /app -->
+
+<!-- ── Map drawer (outside #app to overlay it) ──────────────────────── -->
+<div id="map-drawer" role="region" aria-label="Hazard map">
+  <!-- handle bar repeated inside drawer for accessibility -->
+  <div id="map" aria-label="Hazard map"></div>
+</div>
+
+<!-- Leaflet JS from CDN -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin="anonymous"></script>
+
+<!-- Our code as ES modules -->
+<script type="module" src="app.js"></script>
+
+</body>
 </html>

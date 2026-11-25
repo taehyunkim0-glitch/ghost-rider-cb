@@ -32,6 +32,9 @@ ALLOWED_MIMES = {
     "audio/ogg;codecs=opus",
     "audio/mpeg",
     "audio/aac",
+    # WAV — sent by the demo bot and some browsers
+    "audio/wav",
+    "audio/x-wav",
 }
 
 # Clip limits (Requirement 2.4)
@@ -200,4 +203,6 @@ def _mime_to_ext(mime: str) -> str:
         "audio/ogg": "ogg",
         "audio/mpeg": "mp3",
         "audio/aac": "aac",
+        "audio/wav": "wav",
+        "audio/x-wav": "wav",
     }.get(base, "bin")

@@ -244,8 +244,8 @@ async def _call_vertex(
     Raises on HTTP error or timeout — callers catch and return a silent reading.
     """
     project = os.environ["GCP_PROJECT"]
-    location = os.environ.get("GCP_LOCATION", "us-central1")
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    location = os.environ.get("GCP_LOCATION", "global")
+    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-preview-04-17")
 
     endpoint = _endpoint_url(project, location, model)
     token = _get_bearer_token()
@@ -258,8 +258,8 @@ async def _call_vertex(
     )
 
     # thinkingConfig reduces rumination tokens; overridable via GEMINI_THINKING.
-    # MINIMAL keeps latency well below the 8 s timeout.
-    thinking_level = os.environ.get("GEMINI_THINKING", "MINIMAL")
+    # LOW is compatible with gemini-2.5-flash; MINIMAL was rejected with HTTP 400.
+    thinking_level = os.environ.get("GEMINI_THINKING", "LOW")
 
     payload = {
         "contents": [

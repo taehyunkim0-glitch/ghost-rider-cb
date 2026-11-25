@@ -20,14 +20,14 @@
     GET `/clips/{id}`; WebSocket `/ws?channel=&handle=&lang=`; background reading task; ghost events;
     periodic expiry and 24 h purge; serve `web/` at `/`.
   - _Requirements: 2.3, 2.4, 4.1, 4.3, 5.1, 7.2, 7.3_
-- [ ] 6. Radio face UI (`web/index.html`, `style.css`, `radio.js`)
+- [x] 6. Radio face UI (`web/index.html`, `style.css`, `radio.js`)
   - Dark CRT radio, giant PTT button, channel dial, listener count, signal LED, last transcript, synthesized sounds.
   - _Requirements: 2.1, 2.2, 6_
-- [ ] 7. Client logic (`web/app.js`)
+- [x] 7. Client logic (`web/app.js`)
   - Onboarding (handle, language), WebSocket with backoff, MediaRecorder hold/tap modes, 20 s cap, upload,
     playback queue with squelch, never play own clip, headset media button via Media Session API.
   - _Requirements: 1, 2, 3_
-- [ ] 8. Map and ghosts (`web/map.js`)
+- [x] 8. Map and ghosts (`web/map.js`)
   - Leaflet map drawer, SVG ghost markers, fading opacity, proximity warning with speech synthesis once per ghost.
   - _Requirements: 5.1, 5.2, 5.5_
 - [ ] 9. PWA shell (`manifest.webmanifest`, `sw.js`, icons)
