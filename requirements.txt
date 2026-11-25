@@ -3,5 +3,6 @@ uvicorn[standard]
 python-multipart
 httpx
 google-auth
+requests
 pytest
 hypothesis

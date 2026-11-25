@@ -11,11 +11,11 @@
 - [x] 3. Channel hub (`server/hub.py`) with property-based tests
   - join/leave/targets/languages; sender exclusion property.
   - _Requirements: 1.2, 3.2_
-- [ ] 4. Spirit Box (`server/spirit_box.py`)
+- [x] 4. Spirit Box (`server/spirit_box.py`)
   - Vertex AI REST call with JSON response schema, 8 s timeout, offline stub, `SPIRIT_STUB_SCRIPT` support.
   - Example tests with the stub; one guarded live test that is skipped without credentials.
   - _Requirements: 4_
-- [ ] 5. Store and API (`server/store.py`, `server/app.py`)
+- [x] 5. Store and API (`server/store.py`, `server/app.py`)
   - POST `/api/clips` (multipart: audio, channel, rider_id, lat, lon, duration_ms) with validation;
     GET `/clips/{id}`; WebSocket `/ws?channel=&handle=&lang=`; background reading task; ghost events;
     periodic expiry and 24 h purge; serve `web/` at `/`.

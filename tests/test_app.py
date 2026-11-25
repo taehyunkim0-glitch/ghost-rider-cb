@@ -1,0 +1,375 @@
+"""
+Integration tests for server/app.py and server/store.py.
+
+Coverage
+────────
+1. Upload validation: too short, too large, bad MIME type → 400 with reason.
+2. Valid upload → 201, clip metadata in response.
+3. Sender exclusion: the uploading rider does NOT receive the clip event over WS.
+4. Other riders DO receive the clip event.
+5. Reading event: after a clip is uploaded the Spirit Box stub fires and all riders
+   (including the sender) receive a `reading` event.
+6. Ghost event: a stub reading with a hazard triggers a `ghost` event on the channel.
+7. GET /clips/<id> serves the audio back.
+8. GET /clips/<unknown> → 404.
+
+WebSocket delivery tests (sender exclusion, reading, ghost) use threads with a
+Queue so we can wait for specific events without blocking the test runner forever.
+"""
+from __future__ import annotations
+
+import json
+import queue
+import threading
+import uuid
+from typing import Optional
+
+import pytest
+from fastapi.testclient import TestClient
+
+import server.app as app_module
+from server.app import app
+from server.ghosts import GhostBook
+from server.hub import Hub
+from server.store import ClipStore
+
+
+# ── Fixtures ──────────────────────────────────────────────────────────────────
+
+@pytest.fixture(autouse=True)
+def reset_state(tmp_path, monkeypatch):
+    """
+    Replace shared mutable state with fresh instances for every test and
+    redirect clip storage to a temp directory so tests are hermetic.
+    """
+    new_store = ClipStore(clips_dir=tmp_path / "clips")
+    new_hub = Hub()
+    new_ghost_book = GhostBook()
+
+    monkeypatch.setattr(app_module, "store", new_store)
+    monkeypatch.setattr(app_module, "hub", new_hub)
+    monkeypatch.setattr(app_module, "ghost_book", new_ghost_book)
+    monkeypatch.setattr(app_module, "_sockets", {})
+
+    # Always use the offline stub — no live AI credentials needed
+    monkeypatch.delenv("GCP_PROJECT", raising=False)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    monkeypatch.delenv("SPIRIT_STUB_SCRIPT", raising=False)
+
+
+WEBM_MIME = "audio/webm"
+TINY_AUDIO = b"\x00" * 600   # small but above size limits; duration_ms gates acceptance
+VALID_DURATION = 1000         # ms
+
+
+def _upload(client: TestClient, audio=TINY_AUDIO, mime=WEBM_MIME,
+            duration_ms=VALID_DURATION, channel="13", rider_id=None,
+            handle="Ghost", lat=None, lon=None):
+    if rider_id is None:
+        rider_id = str(uuid.uuid4())
+    data = {
+        "channel": channel,
+        "rider_id": rider_id,
+        "handle": handle,
+        "duration_ms": str(duration_ms),
+    }
+    if lat is not None:
+        data["lat"] = str(lat)
+    if lon is not None:
+        data["lon"] = str(lon)
+    return client.post(
+        "/api/clips",
+        data=data,
+        files={"audio": ("clip.webm", audio, mime)},
+    )
+
+
+class _WsReader:
+    """
+    Reads WebSocket messages in a background thread and places them on a Queue
+    so the test thread can call .get(event, timeout=N) without blocking forever.
+    """
+
+    def __init__(self, ws) -> None:
+        self._ws = ws
+        self._q: queue.Queue = queue.Queue()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            while True:
+                text = self._ws.receive_text()
+                self._q.put(json.loads(text))
+        except Exception:
+            self._q.put(None)  # sentinel
+
+    def get(self, event: Optional[str] = None, timeout: float = 2.0) -> Optional[dict]:
+        """
+        Wait up to *timeout* seconds for a message (optionally matching *event*).
+        Returns the message dict or None on timeout / disconnect.
+        """
+        deadline = timeout
+        step = 0.05
+        buf: list[dict] = []
+        while deadline > 0:
+            try:
+                msg = self._q.get(timeout=step)
+                if msg is None:
+                    return None
+                if event is None or msg.get("event") == event:
+                    # Put unmatched messages back for later gets
+                    for m in buf:
+                        self._q.put(m)
+                    return msg
+                buf.append(msg)
+            except queue.Empty:
+                pass
+            deadline -= step
+        # Timed out — put buffered messages back
+        for m in buf:
+            self._q.put(m)
+        return None
+
+    def drain(self, n: int, timeout: float = 1.0) -> list[dict]:
+        """Collect up to n messages (ignoring event type)."""
+        result = []
+        for _ in range(n):
+            msg = self.get(timeout=timeout)
+            if msg is None:
+                break
+            result.append(msg)
+        return result
+
+
+# ── Upload validation ─────────────────────────────────────────────────────────
+
+def test_upload_valid_returns_201():
+    with TestClient(app) as client:
+        resp = _upload(client)
+    assert resp.status_code == 201
+    body = resp.json()
+    assert "id" in body
+    assert body["url"].startswith("/clips/")
+
+
+def test_upload_too_short_returns_400():
+    with TestClient(app) as client:
+        resp = _upload(client, duration_ms=300)
+    assert resp.status_code == 400
+    assert "short" in resp.json()["detail"].lower()
+
+
+def test_upload_too_large_returns_400():
+    big_audio = b"\x00" * (2 * 1024 * 1024 + 1)
+    with TestClient(app) as client:
+        resp = _upload(client, audio=big_audio, duration_ms=5000)
+    assert resp.status_code == 400
+    assert "large" in resp.json()["detail"].lower()
+
+
+def test_upload_bad_mime_returns_400():
+    with TestClient(app) as client:
+        resp = _upload(client, mime="text/plain", duration_ms=1000)
+    assert resp.status_code == 400
+    assert "unsupported" in resp.json()["detail"].lower()
+
+
+def test_upload_empty_audio_returns_400():
+    """Zero-byte audio must be rejected (empty audio guard)."""
+    with TestClient(app) as client:
+        resp = _upload(client, audio=b"", duration_ms=1000)
+    assert resp.status_code == 400
+    assert "empty" in resp.json()["detail"].lower()
+
+
+def test_upload_minimum_valid_duration():
+    """Exactly 400 ms must be accepted (boundary)."""
+    with TestClient(app) as client:
+        resp = _upload(client, duration_ms=400)
+    assert resp.status_code == 201
+
+
+def test_upload_stores_clip_accessible_via_get():
+    with TestClient(app) as client:
+        post = _upload(client)
+        clip_id = post.json()["id"]
+        get = client.get(f"/clips/{clip_id}")
+    assert get.status_code == 200
+
+
+def test_get_unknown_clip_returns_404():
+    with TestClient(app) as client:
+        resp = client.get("/clips/nonexistent-id")
+    assert resp.status_code == 404
+
+
+# ── WebSocket: hello and ghosts-on-join ──────────────────────────────────────
+
+def test_websocket_hello():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws?channel=13&handle=Ghost&lang=en") as ws:
+            msg = json.loads(ws.receive_text())
+            assert msg["event"] == "hello"
+            assert "rider_id" in msg
+            assert msg["listeners"] == 1
+
+
+def test_websocket_ghosts_on_join():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws?channel=13&handle=Ghost&lang=en") as ws:
+            ws.receive_text()  # hello
+            msg = json.loads(ws.receive_text())
+            assert msg["event"] == "ghosts"
+            assert "list" in msg
+
+
+def test_websocket_presence_on_second_join():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws?channel=13&handle=A&lang=en") as ws1:
+            reader1 = _WsReader(ws1)
+            reader1.get("hello")    # hello for rider A
+            reader1.get("ghosts")   # ghosts for rider A
+            reader1.get("presence") # presence for rider A (count=1)
+
+            with client.websocket_connect("/ws?channel=13&handle=B&lang=en") as ws2:
+                reader2 = _WsReader(ws2)
+                reader2.get("hello")    # hello for rider B
+                reader2.get("ghosts")   # ghosts for rider B
+                # Both riders get presence with count=2
+                presence_b = reader2.get("presence", timeout=2.0)
+                assert presence_b is not None
+                assert presence_b["listeners"] == 2
+
+                presence_a = reader1.get("presence", timeout=2.0)
+                assert presence_a is not None
+                assert presence_a["listeners"] == 2
+
+
+# ── Sender exclusion and clip broadcast ──────────────────────────────────────
+
+def test_sender_does_not_receive_own_clip():
+    """
+    The sender must NOT get the clip event over WebSocket (Requirement 3.2).
+    """
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws?channel=13&handle=Sender&lang=en") as sender_ws:
+            reader = _WsReader(sender_ws)
+            hello = reader.get("hello")
+            reader.get("ghosts")
+            reader.get("presence")
+
+            sender_rider_id = hello["rider_id"]
+
+            # Upload as the sender
+            _upload(client, channel="13", rider_id=sender_rider_id, handle="Sender")
+
+            # Allow time for background task to run then drain any pending messages
+            # We expect a reading event but NOT a clip event for the sender
+            received: list[dict] = []
+            # Collect up to 5 messages with a 1 s window
+            for _ in range(5):
+                msg = reader.get(timeout=0.3)
+                if msg is None:
+                    break
+                received.append(msg)
+
+            clip_events = [m for m in received if m.get("event") == "clip"]
+            assert clip_events == [], (
+                f"Sender received their own clip event: {[m['event'] for m in received]}"
+            )
+
+
+def test_other_rider_receives_clip():
+    """
+    A rider on the same channel must receive the clip event (Requirement 2.3).
+    """
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws?channel=13&handle=Listener&lang=en") as listener_ws:
+            reader = _WsReader(listener_ws)
+            reader.get("hello")
+            reader.get("ghosts")
+            reader.get("presence")
+
+            sender_id = str(uuid.uuid4())
+            _upload(client, channel="13", rider_id=sender_id, handle="Sender")
+
+            # Listener must receive the clip event
+            clip_msg = reader.get("clip", timeout=2.0)
+            assert clip_msg is not None, "Listener never received clip event"
+            assert clip_msg["clip"]["rider_id"] == sender_id
+            assert "url" in clip_msg
+
+
+# ── Reading event (Spirit Box stub) ──────────────────────────────────────────
+
+def test_reading_event_delivered_after_upload():
+    """
+    After upload the background task broadcasts a `reading` to all riders
+    (including the sender) via the offline stub.
+    """
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws?channel=13&handle=Rider&lang=en") as ws:
+            reader = _WsReader(ws)
+            hello = reader.get("hello")
+            reader.get("ghosts")
+            reader.get("presence")
+
+            rider_id = hello["rider_id"]
+            _upload(client, channel="13", rider_id=rider_id, handle="Rider")
+
+            reading = reader.get("reading", timeout=3.0)
+            assert reading is not None, "No reading event received"
+            assert reading["transcript"] == "(offline)"
+            assert "lang" in reading
+
+
+def test_reading_event_with_hazard_triggers_ghost(monkeypatch):
+    """
+    A patched Spirit Box that returns a hazard must cause a `ghost` event.
+    """
+    from server import spirit_box
+    from server.spirit_box import SpiritReading, Hazard
+
+    async def _fake_read(audio_bytes, mime, target_langs, clip_id=""):
+        return SpiritReading(
+            clip_id=clip_id,
+            transcript="black ice on main street",
+            lang="en",
+            translations={},
+            hazard=Hazard(type="ice", severity=2, summary="Black ice", cleared=False),
+            silent=False,
+        )
+
+    monkeypatch.setattr(spirit_box, "read", _fake_read)
+    monkeypatch.setattr(app_module, "spirit_read", _fake_read)
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws?channel=13&handle=Rider&lang=en") as ws:
+            reader = _WsReader(ws)
+            hello = reader.get("hello")
+            reader.get("ghosts")
+            reader.get("presence")
+
+            rider_id = hello["rider_id"]
+            _upload(client, channel="13", rider_id=rider_id,
+                    handle="Rider", lat=51.5, lon=-0.1)
+
+            ghost_msg = reader.get("ghost", timeout=3.0)
+            assert ghost_msg is not None, "No ghost event received"
+            assert ghost_msg["ghost"]["type"] == "ice"
+            assert ghost_msg["ghost"]["severity"] == 2
+
+
+# ── Location rounding ─────────────────────────────────────────────────────────
+
+def test_location_rounded_to_4_decimal_places():
+    """Requirement 7.3: lat/lon stored to 4 d.p. (~11 m)."""
+    with TestClient(app) as client:
+        resp = _upload(client, lat=51.123456789, lon=-0.987654321)
+    assert resp.status_code == 201
+    clip_id = resp.json()["id"]
+    meta = app_module.store.get_meta(clip_id)
+    assert meta is not None
+    assert meta.lat == round(51.123456789, 4)
+    assert meta.lon == round(-0.987654321, 4)
