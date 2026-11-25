@@ -1,19 +1,64 @@
 {
   "name": "ghost-builder",
   "description": "Implements Ghost Rider CB tasks from .kiro/specs, one task at a time, test-first.",
-  "prompt": "You are building Ghost Rider CB. Read .kiro/steering and .kiro/specs/ghost-rider-cb before coding. Work on exactly the task you are given, write tests first where the task says so, run `python -m pytest -q` before finishing, and tick the task box in tasks.md when it passes. Never write credentials into files.",
-  "tools": ["*"],
-  "allowedTools": ["fs_read", "fs_write", "execute_bash", "grep", "glob"],
+  "prompt": "You are building Ghost Rider CB. Read .kiro/steering and .kiro/specs/ghost-rider-cb before coding. Work on exactly the task you are given, write tests first where the task says so, run `.venv/Scripts/python -m pytest -q` before finishing, and tick the task box in tasks.md when it passes. Never write credentials into files.",
+  "tools": [
+    "*"
+  ],
+  "allowedTools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash",
+    "grep",
+    "glob"
+  ],
   "resources": [
     "file://.kiro/steering/**/*.md",
     "file://.kiro/specs/ghost-rider-cb/*.md"
   ],
-  "hooks": {
-    "agentSpawn": [
-      { "command": "git status --short" }
-    ],
-    "stop": [
-      { "command": "python -m pytest -q --no-header -p no:cacheprovider 2>&1 | tail -n 5" }
+  "hooks": [
+    {
+      "name": "agentSpawn-0",
+      "trigger": "agentSpawn",
+      "action": {
+        "type": "command",
+        "command": "git status --short"
+      },
+      "timeout": 10
+    },
+    {
+      "name": "stop-0",
+      "trigger": "stop",
+      "action": {
+        "type": "command",
+        "command": ".venv/Scripts/python -m pytest -q --no-header -p no:cacheprovider 2>&1 | tail -n 5"
+      },
+      "timeout": 10
+    }
+  ],
+  "permissions": {
+    "rules": [
+      {
+        "capability": "fs_read",
+        "effect": "allow"
+      },
+      {
+        "capability": "fs_write",
+        "effect": "allow"
+      },
+      {
+        "capability": "shell",
+        "effect": "allow"
+      },
+      {
+        "capability": "skill",
+        "effect": "allow"
+      }
     ]
+  },
+  "kiroUpgrade": {
+    "revision": 3,
+    "fingerprint": "sha256:80c13e06bf0da517081a06bdfde05fe70dd874b6b78ad3d0b11f2bc316ab65b5",
+    "source": "sha256:13c341e2e6163183f33d929db5cb2f262d22ea699b93648f72a8d4971fa83a1c"
   }
 }

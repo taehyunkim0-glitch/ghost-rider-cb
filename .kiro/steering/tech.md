@@ -17,4 +17,4 @@ inclusion: always
 - Performance budget: server idle CPU < 1 %, < 150 MB RAM; page JS < 60 KB of our own code; first load < 1 s on
   4G after the CDN cache. A voice clip must reach other riders in under 3 seconds on the same network.
 - Tests: pytest + hypothesis (property-based tests) for the pure logic (hazard TTL, pin merging, channel
-  routing, clip validation). Run `python -m pytest -q` before saying a task is done.
+  routing, clip validation). Run `.venv/Scripts/python -m pytest -q` (Windows dev box; the venv already has the requirements) before saying a task is done.

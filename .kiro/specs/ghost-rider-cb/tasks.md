@@ -1,14 +1,14 @@
 # Implementation Plan — Ghost Rider CB
 
-- [ ] 1. Project skeleton
+- [x] 1. Project skeleton
   - Create `server/`, `web/`, `tests/`, `requirements.txt` (fastapi, uvicorn[standard], python-multipart, httpx,
     google-auth, pytest, hypothesis), `.gitignore` (data/, __pycache__, .venv, .env — but NOT .kiro), MIT `LICENSE`.
   - _Requirements: 7_
-- [ ] 2. Ghost engine (`server/ghosts.py`) with property-based tests
+- [x] 2. Ghost engine (`server/ghosts.py`) with property-based tests
   - Lifetimes, haversine, merge within 150 m, clear rules (2 clears when confirmations ≥ 3), expire, opacity.
   - Write hypothesis tests first in `tests/test_ghosts.py`.
   - _Requirements: 5.2, 5.3, 5.4_
-- [ ] 3. Channel hub (`server/hub.py`) with property-based tests
+- [x] 3. Channel hub (`server/hub.py`) with property-based tests
   - join/leave/targets/languages; sender exclusion property.
   - _Requirements: 1.2, 3.2_
 - [ ] 4. Spirit Box (`server/spirit_box.py`)
