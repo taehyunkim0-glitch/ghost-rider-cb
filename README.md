@@ -151,55 +151,72 @@ data/             Runtime state — git-ignored
 
 ## How Kiro was used
 
-Ghost Rider CB was built entirely inside **Kiro IDE** using its agentic spec,
-steering, and hook system.
+This section is a factual record of the build. Session logs referred to below
+were kept locally; every application commit after the first one is prefixed
+`Kiro:` and was produced by a Kiro CLI session.
 
-### Specs
-A three-document spec (`requirements.md`, `design.md`, `tasks.md`) was written
-up front in `.kiro/specs/ghost-rider-cb/`.  Kiro's spec panel showed task
-completion status and the agent referenced the spec at the start of every
-coding session to stay on track.
+### Kiro CLI, headless, one task per session
+The whole app was implemented with **Kiro CLI (3.6)** running the custom agent
+`ghost-builder` non-interactively, one spec task (or one fix) per session —
+nine sessions in total (tasks 1–3, 4–5, 6–8, 9–10, then quality, UI, auth,
+performance and request-hedging fixes). Kiro IDE, Kiro Web, Kiro Crew, MCP
+servers and Kiro powers were **not** used.
 
-### Steering files
-Three always-included steering files in `.kiro/steering/` kept every agent
-invocation grounded in product context, repository layout, and stack
-constraints — no need to repeat "use FastAPI, no database, no build step" in
-every prompt.
+### Spec first
+`.kiro/specs/ghost-rider-cb/` (`requirements.md`, `design.md`, `tasks.md`) was
+committed before any code (commit `e228fae`). Each session was told only
+"do task N"; the agent read the spec, wrote tests first where the task said so,
+and ticked the box in `tasks.md`. When behaviour had to change, the spec changed
+first: e.g. Requirement 4.3 went from a fixed 8 s AI timeout to a hedged
+request (second identical request after 6 s, 20 s total budget) and only then
+was the code changed (commit `7c279ec`).
 
-### Hooks
-Three hooks in `.kiro/hooks/` ran automatically on file saves:
-- **`guard-secrets`** — scanned every file for credential patterns and
-  interrupted the session if anything resembling a key was about to be written.
-- **`run-property-tests`** — re-ran the Hypothesis test suites for `ghosts.py`
-  and `hub.py` after any edit to those modules.
-- **`a11y-contrast-check`** — warned when new CSS colour values risked falling
-  below the 7:1 contrast target.
+Compared with prompting freely, the spec kept nine separate sessions
+consistent: no session had to be told the hazard list, the pin lifetimes or the
+no-database rule again.
 
-### Custom agent
-The `ghost-builder` agent profile in `.kiro/agents/ghost-builder.json` loaded
-the spec, design doc, and all three steering files into context automatically,
-so individual task prompts stayed short.
+### Steering
+`.kiro/steering/` holds `product.md` (who the riders are, the glove / night
+constraints), `tech.md` (FastAPI, no build step, no database, credentials only
+from environment variables) and `structure.md` (file layout). The custom agent
+loads all three as resources, so task prompts stayed one line long.
 
-### Property-based tests
-Hypothesis drove the correctness story for the two pure modules:
-- `test_ghosts.py` verifies that merging never yields two live pins of the same
-  type within 150 m, that opacity stays in [0, 1] and is non-increasing, and
-  that clear rules enforce the right thresholds.
-- `test_hub.py` verifies that a sender never receives their own broadcast and
-  that every other rider on the channel does.
+### Custom agent and agent hooks
+`.kiro/agents/ghost-builder.json` restricts tools to file read/write, grep,
+glob and shell, and defines two CLI agent hooks that ran in every session:
+- `agentSpawn` → `git status --short`, so the agent starts by seeing what is
+  uncommitted;
+- `stop` → the test suite, so every session ends with a pass/fail line.
 
-### Live-eval bug fixes
-Running the app against two real phones on a local Wi-Fi network revealed
-several issues caught during live evaluation:
+### IDE hooks (written, not exercised)
+`.kiro/hooks/` contains three IDE hooks — secret guard, property tests on logic
+edits, and a glove/night legibility check. They trigger on file saves in
+**Kiro IDE**; because the build ran in the CLI they did not fire during this
+build. They are kept so the next contributor who opens the repo in the IDE
+gets them.
 
-- **Vertex AI schema validation** — the original response schema used a nested
-  nullable hazard object.  Vertex AI rejected it.  The schema was flattened to
-  top-level `hazard_type`/`hazard_severity`/`hazard_summary`/`hazard_cleared`
-  fields with `hazard_type="none"` as the explicit no-hazard sentinel.
-- **Thinking budget** — `thinkingBudget: "MINIMAL"` returned HTTP 400 from the
-  Gemini 2.5 Flash API; changed to `thinkingLevel: "LOW"`.
-- **iOS Safari MIME** — `audio/mp4` was not in the original allowed-MIME set;
-  added so iOS clips pass server validation.
-- **Global Vertex endpoint** — the `global` location requires the host
-  `aiplatform.googleapis.com` (no region prefix); a conditional in
-  `_endpoint_url()` handles this.
+### Property-based testing
+Hypothesis covers the two pure modules: 4 properties for ghost pins (opacity
+in [0, 1] and never increasing, no two live pins of one type within 150 m,
+monotonic expiry, clear rules) and 4 for the channel hub (a sender never hears
+their own clip, every other rider on the channel does, language set matches the
+riders, channels are isolated). Current suite: **128 passed, 1 skipped** (the
+skipped test needs live cloud credentials).
+
+### Measured, not assumed
+- **Spirit Box accuracy** — 10 hand-written radio calls in Korean, English and
+  Vietnamese were run against the live model after each fix:
+  2/10 (HTTP transport missing, failing silently) → 6/10 (translation schema,
+  null hazards) → **10/10** (required `hazard_type`, lower thinking level).
+- **Talk-to-play latency** (upload until the other phone is ready to play,
+  20 runs): local Wi-Fi median 0.92 s / max 0.99 s; through a public tunnel
+  median 1.23 s / max 1.43 s. Voice is delivered before the AI reading, which
+  takes 3.6–5.1 s.
+- The latency test exposed a ~1 s event-loop stall right after each upload
+  (token minting and file writes on the loop); Kiro moved them off the loop and
+  added a regression test (commit `80d2f84`).
+
+### Other tools
+The spec, steering files and live measurements were prepared with a separate
+AI coding assistant (Claude Code), which also launched the Kiro sessions.
+Application code and tests were written by Kiro.
