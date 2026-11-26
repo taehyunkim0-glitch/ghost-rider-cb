@@ -35,8 +35,11 @@ Ghost Rider CB brings the CB radio back for night-shift delivery riders: push-to
    detected language, translations into the languages of the riders currently on the channel, and an optional hazard.
 2. The hazard SHALL be one of: ice, flood, closed_entrance, police_check, crash, road_work, dangerous_dog,
    other — with a severity 1–3 and a one-line summary.
-3. IF the AI is unavailable or times out (8 s) THEN the clip SHALL still be delivered and the reading SHALL say
-   "the spirits are silent".
+3. The Spirit Box SHALL hedge its AI request: WHEN the first request has not produced a response within
+   `GEMINI_HEDGE_AFTER` seconds (default 6) THEN the system SHALL send one identical second request in parallel,
+   use whichever response arrives first, and cancel the other. IF neither request answers within
+   `GEMINI_TOTAL_TIMEOUT` seconds (default 20) — or the AI is otherwise unavailable — THEN the clip SHALL still
+   be delivered and the reading SHALL say "the spirits are silent".
 4. The AI SHALL NOT invent hazards: a clip with no hazard SHALL produce no pin.
 
 ## Requirement 5 — Ghost pins

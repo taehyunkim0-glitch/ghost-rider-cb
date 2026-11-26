@@ -232,17 +232,34 @@ def _stub_reading(clip_id: str) -> SpiritReading:
     )
 
 
+# ── Timing constants ─────────────────────────────────────────────────────────
+# Both values are overridable via environment variables for tuning and tests.
+
+def _hedge_after() -> float:
+    """Seconds to wait for the first request before firing the hedge."""
+    return float(os.environ.get("GEMINI_HEDGE_AFTER", "6"))
+
+
+def _total_timeout() -> float:
+    """Hard budget for the whole hedged operation before returning the silent reading."""
+    return float(os.environ.get("GEMINI_TOTAL_TIMEOUT", "20"))
+
+
 # ── Shared HTTP client for Vertex ────────────────────────────────────────────
 # Building an AsyncClient is expensive (SSL context load, ~0.5 s on Windows),
 # so one client is created lazily — in a worker thread, never on the event
 # loop — and reused for every Spirit Box call.
+#
+# The client carries no timeout itself; per-request timeouts are set at call
+# time so the hedging logic can pass the remaining budget to each attempt.
 
 _shared_client: Optional[httpx.AsyncClient] = None
 _client_lock: Optional[asyncio.Lock] = None
 
 
 def _build_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=8.0)
+    # No default timeout — each _call_vertex invocation passes its own timeout.
+    return httpx.AsyncClient(timeout=None)
 
 
 async def _get_shared_client() -> httpx.AsyncClient:
@@ -262,10 +279,15 @@ async def _call_vertex(
     mime: str,
     target_langs: list[str],
     clip_id: str,
+    timeout: float,
 ) -> SpiritReading:
     """
     Call Vertex AI generateContent and parse the JSON response.
-    Raises on HTTP error or timeout — callers catch and return a silent reading.
+
+    `timeout` is the per-request wall-clock budget in seconds.  Callers set it
+    to the remaining hedging budget so a straggler can never outlive the total
+    deadline.  Raises on HTTP error or timeout — callers catch and return a
+    silent reading.
     """
     project = os.environ["GCP_PROJECT"]
     location = os.environ.get("GCP_LOCATION", "global")
@@ -333,6 +355,7 @@ async def _call_vertex(
             "x-goog-user-project": project,
         },
         json=payload,
+        timeout=timeout,
     )
     resp.raise_for_status()
 
@@ -372,6 +395,121 @@ async def _call_vertex(
     )
 
 
+# ── Hedged request orchestration ─────────────────────────────────────────────
+
+def _silent_reading(clip_id: str) -> SpiritReading:
+    return SpiritReading(
+        clip_id=clip_id,
+        transcript="the spirits are silent",
+        lang="en",
+        translations={},
+        hazard=None,
+        silent=True,
+    )
+
+
+async def _attempt(
+    audio_bytes: bytes,
+    mime: str,
+    target_langs: list[str],
+    clip_id: str,
+    timeout: float,
+):
+    """
+    One Vertex attempt, never raising (except cancellation).
+
+    Failures are returned as their exception object so asyncio.wait() can
+    race a failed attempt against a still-running hedge without the exception
+    escaping before the other side had its chance.
+    """
+    try:
+        return await _call_vertex(audio_bytes, mime, target_langs, clip_id, timeout)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        return exc
+
+
+async def _await_cancelled(tasks: list[asyncio.Task]) -> None:
+    """Give cancelled tasks a tick so their cancellation is observed (and logged by fakes)."""
+    for t in tasks:
+        try:
+            await t
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+            pass
+
+
+async def _hedged_call(
+    audio_bytes: bytes,
+    mime: str,
+    target_langs: list[str],
+    clip_id: str,
+    hedge_after: float,
+    total: float,
+) -> SpiritReading:
+    """
+    Race up to two identical Vertex requests (Requirement 4.3).
+
+    The first request is sent immediately with the full budget.  If it has
+    not produced a response within `hedge_after` seconds — or it failed
+    outright — one identical second request is fired with the remaining
+    budget.  The first response wins; the loser is cancelled.  If nothing
+    succeeds within `total` seconds a TimeoutError is raised and the caller
+    returns the silent reading.
+    """
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    deadline = start + total
+
+    first = asyncio.create_task(_attempt(audio_bytes, mime, target_langs, clip_id, total))
+
+    result = None
+    try:
+        # shield() so a hedge-window timeout leaves the first attempt running.
+        result = await asyncio.wait_for(asyncio.shield(first), hedge_after)
+    except asyncio.TimeoutError:
+        result = None  # first is still in flight — hedge now
+
+    # A result here is either a SpiritReading (fast winner, no hedge needed)
+    # or an Exception returned by _attempt (fast failure — hedge immediately).
+    if result is not None and not isinstance(result, Exception):
+        return result
+
+    remaining = max(deadline - loop.time(), 0.05)
+    hedge = asyncio.create_task(
+        _attempt(audio_bytes, mime, target_langs, clip_id, remaining)
+    )
+
+    tasks: list[asyncio.Task] = [first, hedge]
+    while tasks:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            break
+        done, still = await asyncio.wait(
+            tasks, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
+        )
+        if not done:
+            break  # budget exhausted
+        for t in done:
+            r = t.result()
+            if not isinstance(r, Exception):
+                for p in still:
+                    p.cancel()
+                await _await_cancelled([p for p in still])
+                return r
+        # The finished task(s) failed; keep waiting for the other one.
+        tasks = list(still)
+
+    # No winner within the budget — cancel everything and give up.
+    for t in (first, hedge):
+        if not t.done():
+            t.cancel()
+    await _await_cancelled([t for t in (first, hedge) if not t.done()])
+    raise TimeoutError(
+        f"Spirit Box exceeded total budget of {total:.1f}s"
+    )
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 
 async def read(
@@ -384,14 +522,23 @@ async def read(
     Analyse a voice clip.
 
     Uses the Vertex AI Gemini model when credentials are present; falls back to
-    the offline stub otherwise.  AI failure (timeout, HTTP error) also yields a
-    stub so delivery is never blocked.
+    the offline stub otherwise.  The live path hedges its request (see
+    _hedged_call).  AI failure (both attempts dead, total timeout, HTTP error)
+    also yields a stub so delivery is never blocked.
     """
     if not _credentials_available():
         return _stub_reading(clip_id)
 
+    hedge_after = _hedge_after()
+    total = _total_timeout()
+    # A hedge window at or beyond the total budget would never fire.
+    if total <= hedge_after:
+        total = hedge_after + 0.5
+
     try:
-        return await _call_vertex(audio_bytes, mime, target_langs, clip_id)
+        return await _hedged_call(
+            audio_bytes, mime, target_langs, clip_id, hedge_after, total
+        )
     except Exception as exc:  # noqa: BLE001
         # Log class and message so this never fails quietly.
         logger.warning(
@@ -399,11 +546,4 @@ async def read(
             type(exc).__name__,
             exc,
         )
-        return SpiritReading(
-            clip_id=clip_id,
-            transcript="the spirits are silent",
-            lang="en",
-            translations={},
-            hazard=None,
-            silent=True,
-        )
+        return _silent_reading(clip_id)

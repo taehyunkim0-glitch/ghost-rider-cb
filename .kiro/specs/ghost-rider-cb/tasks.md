@@ -12,8 +12,9 @@
   - join/leave/targets/languages; sender exclusion property.
   - _Requirements: 1.2, 3.2_
 - [x] 4. Spirit Box (`server/spirit_box.py`)
-  - Vertex AI REST call with JSON response schema, 8 s timeout, offline stub, `SPIRIT_STUB_SCRIPT` support.
-  - Example tests with the stub; one guarded live test that is skipped without credentials.
+  - Vertex AI REST call with JSON response schema, hedged request (GEMINI_HEDGE_AFTER 6 s, GEMINI_TOTAL_TIMEOUT 20 s),
+    offline stub, `SPIRIT_STUB_SCRIPT` support.
+  - Example tests with the stub and the hedge; one guarded live test that is skipped without credentials.
   - _Requirements: 4_
 - [x] 5. Store and API (`server/store.py`, `server/app.py`)
   - POST `/api/clips` (multipart: audio, channel, rider_id, lat, lon, duration_ms) with validation;
