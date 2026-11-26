@@ -47,6 +47,13 @@
     hiding the rider marker and nearby ghost pins. Fix: when `map-open` class is present on `#app`, CSS docks
     the PTT to the bottom-right corner as a 64 × 64 px button (touch target ≥ 64 px maintained). Full-size
     centred PTT is restored when the drawer closes. `toggleMapDrawer` in `app.js` toggles the `map-open` class.
+  - **Bug 2 regression fix (Req 6.4):** the first CSS fix placed `#ptt-wrap` at `z-index: 25` (fixed corner)
+    but left `#radio-face` with `flex: 1` and `z-index: var(--z-ui)` (30). Once `#ptt-wrap` was pulled from
+    the flex flow, `#radio-face` expanded to fill the full viewport and its z-index 30 painted over both the
+    open map drawer (z-index 20) and the docked PTT (z-index 25), making them invisible on a 390×844 phone.
+    Fix: added `.map-open #radio-face { flex: none; flex-shrink: 1; z-index: 1; }` so the radio face can no
+    longer expand or cover the map/PTT when the drawer is open. Four CSS regression tests added to
+    `tests/test_pwa.py`: stacking order, flex growth prevention, PTT z-index above drawer, PTT position:fixed.
   - Write tests first (server: regression for Bug 1 in `tests/test_app.py`).
   - Run `.venv/Scripts/python -m pytest -q` to confirm all tests pass.
   - _Requirements: 4.1, 6.4_

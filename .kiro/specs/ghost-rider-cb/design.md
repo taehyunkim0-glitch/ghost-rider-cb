@@ -44,6 +44,12 @@ dock the PTT button to the bottom-right corner of the screen as a compact 64 × 
 map (z-index above `--z-drawer`).  Closing the drawer removes the class and restores the full-size centred PTT.
 This avoids the PTT disc hiding the rider marker and nearby ghost pins which are typically centred on the map.
 
+A second rule, `.map-open #radio-face { flex: none; flex-shrink: 1; z-index: 1; }`, is also required.
+Without it, pulling `#ptt-wrap` out of the flex flow lets `#radio-face` (which has `flex: 1` in the default
+layout) expand to fill the entire viewport, and its `z-index: var(--z-ui)` (30) would then paint over both the
+open map drawer (z-index 20) and the docked PTT (z-index 25), making them invisible.  Setting `flex: none` stops
+the section from expanding; setting `z-index: 1` ensures its stacking context is below the drawer and PTT.
+
 ## Data model
 - Clip: `id, channel, rider_id, handle, mime, duration_ms, lat?, lon?, created_at`
 - SpiritReading: `clip_id, transcript, lang, translations{lang: text}, hazard?{type, severity, summary, cleared}, silent`

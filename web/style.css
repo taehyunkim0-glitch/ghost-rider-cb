@@ -692,24 +692,44 @@ button, [role="button"] { cursor: pointer; }
   #transcript-box { font-size: 0.8rem; }
 }
 
-/* ── Map-open PTT dock (Bug 2 fix) ────────────────────────────────────────
-   When the map drawer is open the full-size PTT button floats over the
-   centre of the map, hiding the rider marker and nearby ghost pins.
-   The fix: when #app has the .map-open class the ptt-wrap is taken out of
-   the normal flex layout and re-positioned as a fixed corner widget above
-   the map.  The 64×64 px button keeps the touch target ≥ 64 px (Req 6.1).
+/* ── Map-open PTT dock (Bug 2 fix, revised) ───────────────────────────────
+   Problem: when the map drawer opens #radio-face still has flex:1 and
+   z-index:var(--z-ui) (30).  Pulling the PTT wrap out of the flex flow lets
+   #radio-face grow to full viewport height; its z-index 30 then paints over
+   the drawer (z-index 20) AND the docked PTT (z-index 25), so both become
+   invisible.
+
+   Two-part fix applied in the two rule blocks below:
+   Part 1 (radio-face rule) — stop the section from expanding (flex:none)
+     and drop its z-index below the drawer.
+   Part 2 (ptt-wrap rule) — dock the PTT to the bottom-right corner above
+     the open drawer at exactly 64×64 px (touch-target ≥ 64 px, Req 6.1).
+
    Closing the drawer removes .map-open and restores the full-size layout.
    ──────────────────────────────────────────────────────────────────────── */
+
+/* Part 1 — prevent #radio-face from expanding and covering the map/PTT */
+#app.map-open #radio-face {
+  /* Stop growing to fill remaining space once PTT wrap leaves the flow */
+  flex: none;
+  flex-shrink: 1;
+  /* Must be below the drawer (--z-drawer = 20) so the map shows through */
+  z-index: 1;
+}
+
+/* Part 2 — dock #ptt-wrap to the bottom-right corner above the drawer */
 #app.map-open #ptt-wrap {
   position: fixed;
-  bottom: max(calc(65vh + 8px), 288px); /* just above the open drawer (65vh or 280px min-height) */
+  /* Sit 8 px above the open drawer (65 vh, min 280 px) */
+  bottom: max(calc(65vh + 8px), 288px);
   right: 12px;
-  /* remove from flex flow so the radio face doesn't collapse */
+  /* Remove from flex flow */
   width: auto;
   padding: 0;
   gap: 4px;
   flex: none;
-  z-index: calc(var(--z-drawer) + 5); /* above the drawer (z-index 20) */
+  /* Above the drawer (20) but radio-face is now 1, so this is clearly on top */
+  z-index: calc(var(--z-drawer) + 5);
   pointer-events: auto;
 }
 
