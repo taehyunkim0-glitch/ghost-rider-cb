@@ -28,11 +28,21 @@ rider A ──POST /api/clips──▶ app.py ──ws "clip"──▶ riders B,
   Offline stub: returns transcript "(offline)" and no hazard, unless the environment variable
   `SPIRIT_STUB_SCRIPT` points to a JSON file mapping clip ids to canned readings (used in demos
   and tests).
+  **Translation target languages:** `_enrich_clip` passes `hub.languages(channel)` (the full set, no
+  subtraction) to the Spirit Box so English-speaking riders receive a translated reading just like any other
+  language. The client's `showReading` already prefers `translations[myLang]` over the raw transcript, so a
+  translation for the clip's own detected language is simply redundant but harmless.
 - **store.py** — writes clips to `data/clips/<id>.<ext>`, keeps metadata in memory, snapshots ghosts every 30 s,
   purges clips older than 24 h every 10 min.
 - **web/** — `app.js` state machine: `idle → recording → sending → idle`, playback queue, reconnect;
   `radio.js` synthesizes squelch (band-passed noise burst), static bed, roger beep (two short sine tones);
   `map.js` renders ghosts as SVG ghost markers whose opacity follows `opacity` sent by the server.
+
+## Map-open PTT layout
+When the map drawer is open, `#app` gains the CSS class `map-open`.  Style rules scoped to `.map-open #ptt-wrap`
+dock the PTT button to the bottom-right corner of the screen as a compact 64 × 64 px circle that sits above the
+map (z-index above `--z-drawer`).  Closing the drawer removes the class and restores the full-size centred PTT.
+This avoids the PTT disc hiding the rider marker and nearby ghost pins which are typically centred on the map.
 
 ## Data model
 - Clip: `id, channel, rider_id, handle, mime, duration_ms, lat?, lon?, created_at`

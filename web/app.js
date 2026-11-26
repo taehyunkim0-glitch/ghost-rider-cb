@@ -543,6 +543,9 @@ function setupMapDrawer() {
 function toggleMapDrawer() {
   mapOpen = !mapOpen;
   mapDrawerEl.classList.toggle('open', mapOpen);
+  // Toggle the map-open class on #app so CSS docks the PTT to a corner
+  // while the drawer is open (Bug 2 fix: PTT was covering the map centre).
+  document.getElementById('app')?.classList.toggle('map-open', mapOpen);
   if (mapOpen && !mapInited) {
     // Leaflet needs a visible element to initialize
     mapInited = true;

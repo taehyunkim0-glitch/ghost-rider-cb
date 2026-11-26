@@ -379,6 +379,70 @@ def test_location_rounded_to_4_decimal_places():
     assert meta.lon == round(-0.987654321, 4)
 
 
+# ── Bug-fix regression: translation coverage (Requirement 4.1) ───────────────
+
+def test_english_included_in_target_langs_when_ko_rider_speaks(monkeypatch):
+    """
+    Regression for Bug 1: when a Korean-speaking rider posts a clip on a channel
+    that also has an English-speaking rider, the Spirit Box must receive "en" in
+    target_langs so the English rider gets a translated reading rather than the
+    raw Korean transcript.
+
+    Before the fix, app.py built target_langs = list(hub.languages(channel) - {"en"}),
+    which silently dropped English and left English-speaking riders with the
+    untranslated source text.
+
+    The fix: pass the full hub.languages(channel) set, no subtraction.
+    """
+    from server import spirit_box as spirit_box_module
+
+    captured: list[list[str]] = []
+
+    async def _capture_read(audio_bytes, mime, target_langs, clip_id=""):
+        captured.append(list(target_langs))
+        return spirit_box_module.SpiritReading(
+            clip_id=clip_id,
+            transcript="안녕하세요",
+            lang="ko",
+            translations={"en": "Hello everyone"},
+            hazard=None,
+            silent=False,
+        )
+
+    monkeypatch.setattr(spirit_box_module, "read", _capture_read)
+    monkeypatch.setattr(app_module, "spirit_read", _capture_read)
+
+    with TestClient(app) as client:
+        # English-speaking listener joins first
+        with client.websocket_connect("/ws?channel=42&handle=Bob&lang=en") as ws_en:
+            reader_en = _WsReader(ws_en)
+            reader_en.get("hello")
+            reader_en.get("ghosts")
+            reader_en.get("presence")
+
+            # Korean-speaking sender joins and uploads
+            with client.websocket_connect("/ws?channel=42&handle=Kimchi&lang=ko") as ws_ko:
+                hello_ko = json.loads(ws_ko.receive_text())
+                ws_ko.receive_text()  # ghosts
+                ws_ko.receive_text()  # presence
+
+                sender_id = hello_ko["rider_id"]
+                _upload(client, channel="42", rider_id=sender_id, handle="Kimchi")
+
+                # Wait for the reading to arrive so the background task has run
+                reading = reader_en.get("reading", timeout=3.0)
+
+    assert captured, "Spirit Box read() was never called"
+    langs_passed = captured[0]
+    assert "en" in langs_passed, (
+        f"'en' was not in target_langs passed to Spirit Box: {langs_passed!r}. "
+        "English-speaking riders would have received the raw Korean transcript."
+    )
+    assert "ko" in langs_passed, (
+        f"'ko' was not in target_langs: {langs_passed!r}"
+    )
+
+
 # ── Event-loop responsiveness during Spirit Box enrichment ───────────────────
 
 def test_static_get_not_blocked_by_slow_spirit_box(monkeypatch):

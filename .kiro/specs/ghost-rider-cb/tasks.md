@@ -37,3 +37,16 @@
   - `scripts/ghost_riders.py`: simulated riders that send pre-recorded synthetic clips along a route so a single
     person can demo the channel. README with run instructions.
   - _Requirements: all (demo)_
+- [x] 11. Bug fixes: translation coverage + map PTT occlusion
+  - **Bug 1 (Req 4.1):** `_enrich_clip` in `server/app.py` was subtracting `{"en"}` from the channel languages
+    before calling the Spirit Box, so English-speaking riders received the raw (untranslated) transcript instead
+    of an English translation. Fix: pass the full `hub.languages(channel)` set (no subtraction). Regression test:
+    a channel with one `ko` rider and one `en` rider must have `"en"` in the target languages passed to the
+    Spirit Box.
+  - **Bug 2 (Req 6.4):** while the map drawer is open the giant PTT button floated over the centre of the map,
+    hiding the rider marker and nearby ghost pins. Fix: when `map-open` class is present on `#app`, CSS docks
+    the PTT to the bottom-right corner as a 64 × 64 px button (touch target ≥ 64 px maintained). Full-size
+    centred PTT is restored when the drawer closes. `toggleMapDrawer` in `app.js` toggles the `map-open` class.
+  - Write tests first (server: regression for Bug 1 in `tests/test_app.py`).
+  - Run `.venv/Scripts/python -m pytest -q` to confirm all tests pass.
+  - _Requirements: 4.1, 6.4_

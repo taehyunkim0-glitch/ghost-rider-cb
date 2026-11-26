@@ -156,7 +156,13 @@ async def _enrich_clip(
     This runs as a background task so it never delays the initial clip broadcast.
     """
     now = datetime.now(tz=timezone.utc)
-    target_langs = list(hub.languages(channel) - {"en"})
+    # Pass ALL channel languages so every rider gets a translation in their
+    # language, including English speakers.  Subtracting "en" was the bug:
+    # an English-speaking rider received the raw (possibly Korean) transcript
+    # instead of an English translation.  A redundant translation back into
+    # the clip's own detected language is harmless — the client just ignores it
+    # when translations[myLang] equals the transcript.
+    target_langs = list(hub.languages(channel))
 
     reading = await spirit_read(audio, mime, target_langs, clip_id=clip_id)
 

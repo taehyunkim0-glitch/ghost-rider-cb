@@ -146,3 +146,31 @@ def test_index_html_has_manifest_link():
 def test_index_html_registers_sw():
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert "serviceWorker" in html and "register" in html
+
+
+# ── Bug 2 regression: PTT must not cover map centre when open ─────────────────
+
+def test_css_has_map_open_ptt_dock():
+    """
+    When the map drawer is open, .map-open #ptt-wrap must be docked to a fixed
+    corner so the PTT button does not hide the rider marker at the map centre.
+    Regression for Bug 2 (Requirement 6.4).
+    """
+    css = (WEB / "style.css").read_text(encoding="utf-8")
+    assert "map-open" in css, "style.css must define .map-open dock rules"
+    assert "position: fixed" in css or "position:fixed" in css, \
+        "map-open dock must use position: fixed"
+    # The docked PTT must still be at least 64px (enforced in the CSS rules)
+    assert "64px" in css, "Docked PTT must specify a 64px dimension"
+
+
+def test_app_js_toggles_map_open_class():
+    """
+    toggleMapDrawer in app.js must toggle the map-open class on #app when the
+    map drawer opens/closes.  Regression for Bug 2 (Requirement 6.4).
+    """
+    js = (WEB / "app.js").read_text(encoding="utf-8")
+    assert "map-open" in js, (
+        "app.js must toggle the 'map-open' class on #app when the map drawer "
+        "opens/closes so the CSS PTT dock rules take effect."
+    )

@@ -691,3 +691,56 @@ button, [role="button"] { cursor: pointer; }
   }
   #transcript-box { font-size: 0.8rem; }
 }
+
+/* ── Map-open PTT dock (Bug 2 fix) ────────────────────────────────────────
+   When the map drawer is open the full-size PTT button floats over the
+   centre of the map, hiding the rider marker and nearby ghost pins.
+   The fix: when #app has the .map-open class the ptt-wrap is taken out of
+   the normal flex layout and re-positioned as a fixed corner widget above
+   the map.  The 64×64 px button keeps the touch target ≥ 64 px (Req 6.1).
+   Closing the drawer removes .map-open and restores the full-size layout.
+   ──────────────────────────────────────────────────────────────────────── */
+#app.map-open #ptt-wrap {
+  position: fixed;
+  bottom: max(calc(65vh + 8px), 288px); /* just above the open drawer (65vh or 280px min-height) */
+  right: 12px;
+  /* remove from flex flow so the radio face doesn't collapse */
+  width: auto;
+  padding: 0;
+  gap: 4px;
+  flex: none;
+  z-index: calc(var(--z-drawer) + 5); /* above the drawer (z-index 20) */
+  pointer-events: auto;
+}
+
+#app.map-open #ptt {
+  width: 64px;
+  height: 64px;
+  /* Keep the circular shape; shrink the glow rings proportionally */
+  box-shadow:
+    0 0 0 4px #1e0808,
+    0 0 0 6px #120505,
+    0 4px 12px rgba(0,0,0,0.7),
+    0 0 20px rgba(239,68,68,0.08),
+    inset 0 1px 2px rgba(255,255,255,0.08);
+}
+
+#app.map-open #ptt::before {
+  font-size: 0.8rem;
+  letter-spacing: 0.15em;
+}
+
+#app.map-open #ptt.recording {
+  box-shadow:
+    0 0 0 4px #3a0808,
+    0 0 0 6px #200505,
+    0 4px 12px rgba(0,0,0,0.7),
+    0 0 30px rgba(239,68,68,0.5),
+    inset 0 1px 2px rgba(255,255,255,0.1);
+}
+
+/* Hide the status text and mode toggle while the PTT is docked — not enough room */
+#app.map-open #ptt-status,
+#app.map-open #mode-toggle {
+  display: none;
+}

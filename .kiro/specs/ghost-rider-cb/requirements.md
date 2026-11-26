@@ -33,6 +33,10 @@ Ghost Rider CB brings the CB radio back for night-shift delivery riders: push-to
 ## Requirement 4 — Spirit Box (AI transcript, translation, hazard detection)
 1. WHEN a clip is accepted THEN the system SHALL send it to the AI and broadcast a reading containing: transcript,
    detected language, translations into the languages of the riders currently on the channel, and an optional hazard.
+   The server SHALL request translations for ALL languages currently on the channel (not a subset), so that every
+   rider — regardless of their language — receives a translation they can read. The client SHALL display
+   `translations[myLang]` when present and fall back to the raw transcript when no translation for the rider's
+   language is available.
 2. The hazard SHALL be one of: ice, flood, closed_entrance, police_check, crash, road_work, dangerous_dog,
    other — with a severity 1–3 and a one-line summary.
 3. The Spirit Box SHALL hedge its AI request: WHEN the first request has not produced a response within
@@ -57,6 +61,10 @@ Ghost Rider CB brings the CB radio back for night-shift delivery riders: push-to
 1. The interface SHALL be dark, with contrast ≥ 7:1 for text, and touch targets ≥ 64 px.
 2. The radio face SHALL show channel, listener count, signal state, and the last transmission's transcript.
 3. All sounds SHALL be synthesized in the browser.
+4. WHEN the map drawer is open the PTT button SHALL NOT obscure the rider's position or nearby ghost pins.
+   While the drawer is open the PTT button SHALL be docked to a bottom corner of the screen at a reduced but
+   still glove-friendly size (minimum touch target 64 × 64 px). The full-size PTT layout SHALL be restored
+   when the drawer is closed.
 
 ## Requirement 7 — Privacy and retention
 1. The system SHALL NOT require email, phone number, or login.
