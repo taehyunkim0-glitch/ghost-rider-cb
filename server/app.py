@@ -213,15 +213,18 @@ async def upload_clip(
     except ValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    meta = store.save(
-        audio=audio_bytes,
-        mime=mime,
-        channel=channel,
-        rider_id=rider_id,
-        handle=handle,
-        duration_ms=duration_ms,
-        lat=lat,
-        lon=lon,
+    # write_bytes inside save() is synchronous disk I/O; push it off the loop
+    # so other coroutines (e.g. clip GETs) are not stalled during the write.
+    meta = await asyncio.to_thread(
+        store.save,
+        audio_bytes,
+        mime,
+        channel,
+        rider_id,
+        handle,
+        duration_ms,
+        lat,
+        lon,
     )
 
     clip_url = f"/clips/{meta.id}"

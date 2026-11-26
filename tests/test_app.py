@@ -56,6 +56,10 @@ def reset_state(tmp_path, monkeypatch):
     monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
     monkeypatch.delenv("SPIRIT_STUB_SCRIPT", raising=False)
 
+    # The shared Spirit Box HTTP client binds to the event loop that uses it;
+    # each test gets a new TestClient loop, so start clean.
+    from server import spirit_box
+    spirit_box._shared_client = None
 
 WEBM_MIME = "audio/webm"
 TINY_AUDIO = b"\x00" * 600   # small but above size limits; duration_ms gates acceptance
@@ -373,3 +377,85 @@ def test_location_rounded_to_4_decimal_places():
     assert meta is not None
     assert meta.lat == round(51.123456789, 4)
     assert meta.lon == round(-0.987654321, 4)
+
+
+# ── Event-loop responsiveness during Spirit Box enrichment ───────────────────
+
+def test_static_get_not_blocked_by_slow_spirit_box(monkeypatch):
+    """
+    Regression test: the Spirit Box token fetch (google-auth's requests-based
+    transport) used to run directly on the asyncio event loop, stalling every
+    concurrent request for the duration of the blocking HTTP round-trip
+    (~0.98 s measured on the live server).
+
+    We monkeypatch _get_bearer_token — the same synchronous function that
+    _call_vertex calls — with a function that blocks for 0.5 s, matching the
+    real token-mint/refresh latency.  We then upload a clip (which schedules
+    the enrichment task) and immediately fire GETs from a concurrent thread
+    while the loop would have been held.
+
+    With the old code the loop is blocked the entire time, so concurrent GETs
+    wait >= 0.4 s.  With the fix the token fetch runs in asyncio.to_thread and
+    the loop is free, so concurrent GETs complete in a few milliseconds.
+    """
+    import time as _time
+    import threading
+    import httpx
+    from server import spirit_box
+
+    # Activate the real Vertex path so the token-fetch code is exercised.
+    monkeypatch.setenv("GCP_PROJECT", "fake-project")
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "unused-in-test")
+
+    # Blocking call that mimics a slow google-auth requests.Session.send().
+    def _slow_token() -> str:
+        _time.sleep(0.5)
+        return "fake-token"
+
+    monkeypatch.setattr(spirit_box, "_get_bearer_token", _slow_token)
+
+    # Fail the outgoing HTTP request quickly so we don't depend on a network.
+    async def _fast_fail_post(self, *args, **kwargs):
+        raise httpx.ConnectError("network disabled in test")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _fast_fail_post)
+
+    max_elapsed = 0.0
+    stop_polling = threading.Event()
+
+    def _poll_static(client):
+        """Fire GET /style.css as fast as possible from a background thread."""
+        nonlocal max_elapsed
+        while not stop_polling.is_set():
+            t = _time.perf_counter()
+            client.get("/style.css")
+            elapsed = _time.perf_counter() - t
+            if elapsed > max_elapsed:
+                max_elapsed = elapsed
+            _time.sleep(0.02)
+
+    with TestClient(app) as client:
+        poller = threading.Thread(target=_poll_static, args=(client,), daemon=True)
+        poller.start()
+
+        # Let the poller establish a baseline (a few fast GETs).
+        _time.sleep(0.15)
+
+        # Upload a clip — the enrichment task is scheduled on the event loop
+        # and immediately enters _slow_token() with the blocking sleep.
+        resp = _upload(client)
+        assert resp.status_code == 201
+
+        # Watch for 0.65 s: if the loop is blocked the GETs stall; if the
+        # token fetch runs off-loop in asyncio.to_thread they stay fast.
+        _time.sleep(0.65)
+        stop_polling.set()
+        poller.join(timeout=3.0)
+
+    # With the event loop blocked, max latency would be >= ~0.4 s.
+    # With asyncio.to_thread, GETs complete in < 0.1 s even on slow CI.
+    assert max_elapsed < 0.2, (
+        f"Concurrent GET /style.css took {max_elapsed:.3f}s while Spirit Box "
+        "enrichment was running — event loop appears to have been blocked. "
+        "Ensure _get_bearer_token() is called via asyncio.to_thread()."
+    )

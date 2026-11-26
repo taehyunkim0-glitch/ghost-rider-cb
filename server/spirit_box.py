@@ -14,6 +14,7 @@ default stub reading is returned.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -231,6 +232,29 @@ def _stub_reading(clip_id: str) -> SpiritReading:
     )
 
 
+# ── Shared HTTP client for Vertex ────────────────────────────────────────────
+# Building an AsyncClient is expensive (SSL context load, ~0.5 s on Windows),
+# so one client is created lazily — in a worker thread, never on the event
+# loop — and reused for every Spirit Box call.
+
+_shared_client: Optional[httpx.AsyncClient] = None
+_client_lock: Optional[asyncio.Lock] = None
+
+
+def _build_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=8.0)
+
+
+async def _get_shared_client() -> httpx.AsyncClient:
+    global _shared_client, _client_lock
+    if _client_lock is None:
+        _client_lock = asyncio.Lock()
+    async with _client_lock:
+        if _shared_client is None or _shared_client.is_closed:
+            _shared_client = await asyncio.to_thread(_build_client)
+        return _shared_client
+
+
 # ── Vertex AI call ────────────────────────────────────────────────────────────
 
 async def _call_vertex(
@@ -248,15 +272,23 @@ async def _call_vertex(
     model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-preview-04-17")
 
     endpoint = _endpoint_url(project, location, model)
-    token = _get_bearer_token()
 
-    audio_b64 = base64.b64encode(audio_bytes).decode()
+    # _get_bearer_token() calls requests.Session.send() (the google-auth
+    # transport) synchronously.  Running it on the loop would stall every
+    # other coroutine for the duration of the HTTP round-trip, so we push it
+    # to a worker thread.  base64-encoding large audio is also CPU-bound
+    # enough to cause measurable jitter, so it goes in the same thread call.
+    def _prepare() -> tuple[str, str]:
+        token = _get_bearer_token()
+        b64 = base64.b64encode(audio_bytes).decode()
+        return token, b64
+
+    token, audio_b64 = await asyncio.to_thread(_prepare)
     langs_note = (
         f"Translate into these languages: {', '.join(target_langs)}."
         if target_langs
         else "No translations needed."
     )
-
     # thinkingConfig reduces rumination tokens; overridable via GEMINI_THINKING.
     # LOW is compatible with gemini-2.5-flash; MINIMAL was rejected with HTTP 400.
     thinking_level = os.environ.get("GEMINI_THINKING", "LOW")
@@ -287,18 +319,22 @@ async def _call_vertex(
         },
     }
 
-    async with httpx.AsyncClient(timeout=8.0) as client:
-        resp = await client.post(
-            endpoint,
-            headers={
-                "Authorization": f"Bearer {token}",
-                # User-delegated ADC credentials need this header so GCP can
-                # attribute quota to the correct project.
-                "x-goog-user-project": project,
-            },
-            json=payload,
-        )
-        resp.raise_for_status()
+    # Constructing an httpx.AsyncClient synchronously loads an SSL context
+    # (~0.4–0.5 s on Windows), which would stall the loop on every clip if we
+    # created a fresh client per call.  A single shared client is created
+    # lazily in a worker thread and reused for the lifetime of the process.
+    client = await _get_shared_client()
+    resp = await client.post(
+        endpoint,
+        headers={
+            "Authorization": f"Bearer {token}",
+            # User-delegated ADC credentials need this header so GCP can
+            # attribute quota to the correct project.
+            "x-goog-user-project": project,
+        },
+        json=payload,
+    )
+    resp.raise_for_status()
 
     data = resp.json()
     # Vertex wraps the model output in candidates[0].content.parts[0].text
