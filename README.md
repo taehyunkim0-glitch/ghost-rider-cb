@@ -158,8 +158,8 @@ were kept locally; every application commit after the first one is prefixed
 ### Kiro CLI, headless, one task per session
 The whole app was implemented with **Kiro CLI (3.6)** running the custom agent
 `ghost-builder` non-interactively, one spec task (or one fix) per session —
-nine sessions in total (tasks 1–3, 4–5, 6–8, 9–10, then quality, UI, auth,
-performance and request-hedging fixes). Kiro IDE, Kiro Web, Kiro Crew, MCP
+eleven sessions in total (tasks 1–3, 4–5, 6–8, 9–10, then quality, UI, auth,
+performance, request-hedging and two demo-recording fixes). Kiro IDE, Kiro Web, Kiro Crew, MCP
 servers and Kiro powers were **not** used.
 
 ### Spec first
@@ -200,7 +200,7 @@ Hypothesis covers the two pure modules: 4 properties for ghost pins (opacity
 in [0, 1] and never increasing, no two live pins of one type within 150 m,
 monotonic expiry, clear rules) and 4 for the channel hub (a sender never hears
 their own clip, every other rider on the channel does, language set matches the
-riders, channels are isolated). Current suite: **128 passed, 1 skipped** (the
+riders, channels are isolated). Current suite: **135 passed, 1 skipped** (the
 skipped test needs live cloud credentials).
 
 ### Measured, not assumed
@@ -212,6 +212,12 @@ skipped test needs live cloud credentials).
   20 runs): local Wi-Fi median 0.92 s / max 0.99 s; through a public tunnel
   median 1.23 s / max 1.43 s. Voice is delivered before the AI reading, which
   takes 3.6–5.1 s.
+- Recording the demo with two headless phones (fake microphone fed from a
+  WAV file, real server, real model) exposed two more bugs: English-speaking
+  riders were excluded from translation, and the open map was hidden under the
+  push-to-talk button. Kiro fixed both (commits `fe9a718`, `ef97385`); its
+  first layout fix covered the map with the radio face, which the next
+  recording caught.
 - The latency test exposed a ~1 s event-loop stall right after each upload
   (token minting and file writes on the loop); Kiro moved them off the loop and
   added a regression test (commit `80d2f84`).
