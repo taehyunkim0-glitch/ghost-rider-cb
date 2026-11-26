@@ -30,9 +30,9 @@
 - [x] 8. Map and ghosts (`web/map.js`)
   - Leaflet map drawer, SVG ghost markers, fading opacity, proximity warning with speech synthesis once per ghost.
   - _Requirements: 5.1, 5.2, 5.5_
-- [ ] 9. PWA shell (`manifest.webmanifest`, `sw.js`, icons)
+- [x] 9. PWA shell (`manifest.webmanifest`, `sw.js`, icons)
   - _Requirements: 6_
-- [ ] 10. Demo mode
+- [x] 10. Demo mode
   - `scripts/ghost_riders.py`: simulated riders that send pre-recorded synthetic clips along a route so a single
     person can demo the channel. README with run instructions.
   - _Requirements: all (demo)_

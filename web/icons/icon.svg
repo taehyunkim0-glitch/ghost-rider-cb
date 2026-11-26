@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <!-- Background -->
+  <rect width="100" height="100" fill="#0a0b0c"/>
+  <!-- Ghost body: dome + rectangular body -->
+  <path d="M20,55 a30,30 0 0,1 60,0 L80,80
+           Q73.3,74 66.7,80 Q60,74 53.3,80 Q46.7,74 40,80 Q33.3,74 26.7,80 Q20,74 20,80 Z"
+        fill="#a855f7"/>
+  <!-- Left eye -->
+  <circle cx="39" cy="52" r="5" fill="#e8a020"/>
+  <!-- Right eye -->
+  <circle cx="61" cy="52" r="5" fill="#e8a020"/>
+  <!-- Antenna dot -->
+  <circle cx="50" cy="22" r="4" fill="#e8a020"/>
+</svg>

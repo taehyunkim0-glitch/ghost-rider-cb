@@ -2,6 +2,7 @@ fastapi
 uvicorn[standard]
 python-multipart
 httpx
+websockets
 google-auth
 requests
 pytest

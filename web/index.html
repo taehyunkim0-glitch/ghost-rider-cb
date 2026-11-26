@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0a0b0c">
   <meta name="description" content="CB radio for night-shift delivery riders. Push to talk. Ghost hazard pins.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Ghost CB">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <title>Ghost Rider CB</title>
 
   <!-- Leaflet 1.9 from CDN -->
@@ -185,6 +192,15 @@
 
 <!-- Our code as ES modules -->
 <script type="module" src="app.js"></script>
+
+<!-- Register service worker for PWA app shell -->
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(err => {
+      console.warn('SW registration failed:', err);
+    });
+  }
+</script>
 
 </body>
 </html>
