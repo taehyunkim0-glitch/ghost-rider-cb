@@ -3,6 +3,14 @@
 A resurrection of the 1970s–90s CB radio for today's night-shift gig delivery riders.
 Push to talk. No sign-up. Ghost hazard pins on a map that fade when the danger is gone.
 
+**Try it live:** https://ghost-rider-cb-446993176148.us-central1.run.app
+
+Open it on two phones (or two browser tabs), pick the same channel, give one
+rider a different language, then hold the big button on one and say
+"black ice on the bridge".  The other side plays the clip, shows the
+translation, and a ghost pin appears on the map.  Say "the bridge is clear
+now" to lay it to rest.  Microphone and location permission are needed.
+
 ---
 
 ## Who it is for
@@ -96,7 +104,7 @@ Set these before starting the server to enable live Gemini AI.
 
 | Variable | Purpose |
 |----------|---------|
-| `GOOGLE_APPLICATION_CREDENTIALS` | Path to a GCP service-account JSON key file |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Path to a Google credentials JSON file (service account or `gcloud auth application-default login` output) |
 | `GCP_PROJECT` | Google Cloud project ID that owns the Vertex AI quota |
 | `GCP_LOCATION` | Vertex AI region, e.g. `us-central1` (default: `global`) |
 | `GEMINI_MODEL` | Gemini model name (default: `gemini-2.5-flash-preview-04-17`) |
@@ -106,6 +114,20 @@ Set these before starting the server to enable live Gemini AI.
 When `GCP_PROJECT` or `GOOGLE_APPLICATION_CREDENTIALS` is absent the server
 starts normally and uses an offline stub — transcripts read "(offline)" and no
 ghost pins are created.  All tests run in this mode.
+
+---
+
+## Deploying (Cloud Run)
+
+The live demo runs on Google Cloud Run from the included `Dockerfile`.  The
+hub keeps channels in memory, so the service is pinned to one instance.
+
+```bash
+gcloud run deploy ghost-rider-cb --source . --region us-central1   --no-invoker-iam-check --max-instances 1 --timeout 3600   --no-cpu-throttling --session-affinity   --set-env-vars GCP_PROJECT=<project>,GEMINI_MODEL=<model>,GOOGLE_APPLICATION_CREDENTIALS=/secrets/adc.json   --set-secrets /secrets/adc.json=<secret>:latest
+```
+
+`--no-cpu-throttling` matters: Spirit Box runs as a background task after the
+upload returns, and a throttled instance starves it.
 
 ---
 
@@ -164,12 +186,12 @@ servers and Kiro powers were **not** used.
 
 ### Spec first
 `.kiro/specs/ghost-rider-cb/` (`requirements.md`, `design.md`, `tasks.md`) was
-committed before any code (commit `e228fae`). Each session was told only
+committed before any code (commit `a1f21a1`). Each session was told only
 "do task N"; the agent read the spec, wrote tests first where the task said so,
 and ticked the box in `tasks.md`. When behaviour had to change, the spec changed
 first: e.g. Requirement 4.3 went from a fixed 8 s AI timeout to a hedged
 request (second identical request after 6 s, 20 s total budget) and only then
-was the code changed (commit `7c279ec`).
+was the code changed (commit `4c4c3ec`).
 
 Compared with prompting freely, the spec kept nine separate sessions
 consistent: no session had to be told the hazard list, the pin lifetimes or the
@@ -215,14 +237,15 @@ skipped test needs live cloud credentials).
 - Recording the demo with two headless phones (fake microphone fed from a
   WAV file, real server, real model) exposed two more bugs: English-speaking
   riders were excluded from translation, and the open map was hidden under the
-  push-to-talk button. Kiro fixed both (commits `fe9a718`, `ef97385`); its
+  push-to-talk button. Kiro fixed both (commits `dc5f4e5`, `edab8f8`); its
   first layout fix covered the map with the radio face, which the next
   recording caught.
 - The latency test exposed a ~1 s event-loop stall right after each upload
   (token minting and file writes on the loop); Kiro moved them off the loop and
-  added a regression test (commit `80d2f84`).
+  added a regression test (commit `e8fad43`).
 
 ### Other tools
 The spec, steering files and live measurements were prepared with a separate
 AI coding assistant (Claude Code), which also launched the Kiro sessions.
-Application code and tests were written by Kiro.
+Application code and tests were written by Kiro.  The `Dockerfile` and the
+Cloud Run deployment were done by Claude Code.
